@@ -1,0 +1,48 @@
+name: CDN Release Attach
+on:
+  workflow_dispatch:
+    inputs:
+      stage_branch:
+        required: true
+        type: string
+      release_tag:
+        required: true
+        type: string
+      asset_name:
+        required: true
+        type: string
+      expected_size:
+        required: true
+        type: string
+      expected_sha256:
+        required: true
+        type: string
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.stage_branch }}
+      - name: Reassemble and verify
+        run: |
+          cat chunks/part_* > "${{ inputs.asset_name }}"
+          ACTUAL_SIZE=$(stat -c%s "${{ inputs.asset_name }}")
+          ACTUAL_SHA=$(sha256sum "${{ inputs.asset_name }}" | awk '{print $1}')
+          echo "Actual size: $ACTUAL_SIZE | Expected: ${{ inputs.expected_size }}"
+          echo "Actual sha256: $ACTUAL_SHA | Expected: ${{ inputs.expected_sha256 }}"
+          test "$ACTUAL_SIZE" = "${{ inputs.expected_size }}"
+          test "$ACTUAL_SHA" = "${{ inputs.expected_sha256 }}"
+      - name: Upload to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ inputs.release_tag }}" "${{ inputs.asset_name }}" --clobber
+      - name: Cleanup stage branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git push origin --delete "${{ inputs.stage_branch }}" || true
